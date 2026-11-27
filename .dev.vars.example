@@ -1,0 +1,3 @@
+WEBHOOK_URL="https://receiver.example.com/email"
+WEBHOOK_TOKEN="replace-with-a-secret"
+PAYLOAD_MODE="parsed"
