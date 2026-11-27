@@ -22,12 +22,13 @@ Fork or use your own copy of this repository. In Cloudflare **Workers & Pages**,
 | Worker name | `email-webhook-relay` |
 | Production branch | `main` |
 | Root directory | `/` |
-| Build command | `npm test` |
+| Build command | `npm run build` |
 | Deploy command | `npx wrangler deploy` |
-| Non-production branch builds | Off |
+| Preview command | `npx wrangler preview` |
+| Non-production branch builds | Optional (off if previews are not needed) |
 | Node.js | 22 (set build variable NODE_VERSION=22 if necessary) |
 
-Workers Builds installs dependencies and deploys automatically on pushes to the production branch. No external CI workflow or deployment credentials in Git are required. See [Git integration](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/).
+Workers Builds installs dependencies, runs the project's build script (unit tests and a Wrangler dry-run bundle), and deploys automatically on pushes to the production branch. If preview builds are enabled, the default Preview command is used instead of production deployment; it does not change production Email Routing. No external CI workflow or deployment credentials in Git are required. See [Git integration](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/).
 
 After the first deployment, set **runtime** variables/secrets in Worker Settings > Variables and Secrets (not build variables). Then enable Email Routing for each desired domain and set selected addresses or catch-all rules to **Send to a Worker**, selecting this Worker. Do not enable catch-all unless you intend to relay all unmatched mail. Existing unrelated mail routes need not change.
 

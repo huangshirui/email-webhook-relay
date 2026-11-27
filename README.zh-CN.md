@@ -11,12 +11,13 @@
 | Worker 名称 | email-webhook-relay |
 | 生产分支 | main |
 | 根目录 | / |
-| Build command | npm test |
+| Build command | npm run build |
 | Deploy command | npx wrangler deploy |
-| 非生产分支构建 | 关闭 |
+| Preview command | npx wrangler preview |
+| 非生产分支构建 | 可选（不需要预览时关闭） |
 | Node.js | 22（必要时设置构建变量 NODE_VERSION=22） |
 
-Cloudflare 自动安装依赖、测试和部署。生产分支更新即触发构建，无需外部 CI。首次部署后，在 Worker Settings > Variables and Secrets 中设置运行时变量，而不是构建变量。
+Cloudflare 自动安装依赖，执行项目构建命令（单元测试和 Wrangler dry-run 打包），再进行部署。生产分支更新即触发构建，无需外部 CI。若开启非生产分支构建，则使用默认 Preview command，不会修改生产邮件路由。首次部署后，在 Worker Settings > Variables and Secrets 中设置运行时变量，而不是构建变量。
 
 每个启用了 Email Routing 的域名可分别配置地址路由，选择 Send to a Worker 并指向同一个 Worker。同一账户下多个域名可复用。Catch-all 仅在希望接收所有未匹配邮件时开启。
 
