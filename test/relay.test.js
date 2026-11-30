@@ -31,7 +31,7 @@ test("parsed mode decodes MIME and preserves the SMTP envelope", async () => {
     assert.equal(url, env.WEBHOOK_URL);
     assert.equal(init.method, "POST");
     assert.equal(init.headers.Authorization, "Bearer test-token");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     const p = JSON.parse(init.body);
     assert.equal(p.schemaVersion, "1.0");
     assert.equal(p.envelope.to, "actual@example.net");
@@ -61,7 +61,7 @@ test("raw mode streams exact MIME and sends envelope metadata", async () => {
 });
 test("webhook errors are not treated as success", async () => {
   await assert.rejects(relay(email(), env, async () => new Response(null, { status: 503 })), /HTTP 503/);
-  await assert.rejects(relay(email(), env, async () => { throw new Error("private url"); }), /^Error: Webhook request failed or timed out$/);
+  await assert.rejects(relay(email(), env, async () => { throw new Error("private url"); }), /^Error: Webhook request failed \(transport error\)$/);
 });
 test("invalid settings and oversized mail fail before dispatch", async () => {
   for (const bad of [
@@ -73,4 +73,40 @@ test("invalid settings and oversized mail fail before dispatch", async () => {
 test("base64 preserves bytes across chunk boundaries", () => {
   const input = Uint8Array.from({ length: 50001 }, (_, i) => i % 256);
   assert.equal(toBase64(input), Buffer.from(input).toString("base64"));
+});
+
+test("default fetch preserves native receiver and uses manual redirect", async (t) => {
+  t.mock.method(globalThis, "fetch", async function (url, init) {
+    assert.equal(this, globalThis);
+    assert.equal(url, env.WEBHOOK_URL);
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.headers.Authorization, "Bearer test-token");
+    assert.equal(init.signal.aborted, false);
+    return new Response(null, { status: 204 });
+  });
+  await relay(email(), env);
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+});
+
+test("redirects are rejected without following or exposing location", async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    let calls = 0;
+    await assert.rejects(relay(email(), env, async (_, init) => {
+      calls++;
+      assert.equal(init.redirect, "manual");
+      return new Response(null, { status, headers: { Location: "https://private.example/secret" } });
+    }), { message: "Webhook redirect refused (HTTP " + status + ")" });
+    assert.equal(calls, 1);
+  }
+});
+
+test("transport errors are categorized without leaking credentials", async () => {
+  for (const [error, message] of [
+    [new TypeError("Illegal invocation: private URL"), "Webhook request failed (runtime invocation error)"],
+    [new TypeError("secret webhook URL"), "Webhook request failed (fetch TypeError)"],
+    [new DOMException("private URL", "TimeoutError"), "Webhook request timed out or was aborted"],
+    [new DOMException("private URL", "AbortError"), "Webhook request timed out or was aborted"]
+  ]) {
+    await assert.rejects(relay(email(), env, async () => { throw error; }), { message });
+  }
 });
