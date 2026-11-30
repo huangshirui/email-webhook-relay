@@ -61,7 +61,27 @@ async function readBounded(stream, maxBytes) {
   return bytes;
 }
 
-export async function relay(email, env, send = fetch) {
+// Use a receiver-preserving wrapper: Workers native fetch is not a detached function.
+function workerFetch(url, init) {
+  return globalThis.fetch(url, init);
+}
+
+// Never log raw errors: fetch errors can contain a webhook URL or other secrets.
+function requestFailure(error, signal) {
+  if (signal?.aborted || error?.name === "TimeoutError" || error?.name === "AbortError") {
+    return "Webhook request timed out or was aborted";
+  }
+  const message = typeof error?.message === "string" ? error.message : "";
+  if (/illegal invocation|incorrect this|incompatible receiver/i.test(message)) {
+    return "Webhook request failed (runtime invocation error)";
+  }
+  if (error?.name === "TypeError") {
+    return "Webhook request failed (fetch TypeError)";
+  }
+  return "Webhook request failed (transport error)";
+}
+
+export async function relay(email, env, send = workerFetch) {
   const settings = config(env);
   if (!Number.isSafeInteger(email.rawSize) || email.rawSize < 0 || email.rawSize > settings.maxBytes) {
     throw new Error("Email exceeds configured size limit or has invalid size");
@@ -114,15 +134,20 @@ export async function relay(email, env, send = fetch) {
     body = JSON.stringify(payload);
   }
   let response;
+  let signal;
   try {
+    signal = AbortSignal.timeout(settings.timeout);
+    // manual is compatible with Workers and never forwards credentials to redirects.
     response = await send(settings.url, {
-      method: "POST", headers, body, redirect: "error",
-      signal: AbortSignal.timeout(settings.timeout)
+      method: "POST", headers, body, redirect: "manual", signal
     });
-  } catch {
-    throw new Error("Webhook request failed or timed out");
+  } catch (error) {
+    throw new Error(requestFailure(error, signal));
   }
   if (response.body) await response.body.cancel().catch(() => {});
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("Webhook redirect refused (HTTP " + response.status + ")");
+  }
   if (!response.ok) throw new Error("Webhook returned HTTP " + response.status);
 }
 
